@@ -80,9 +80,10 @@
                     </div>
                     <input type="text" id="prodName" required placeholder="اسم المنتج" class="w-full border rounded-lg px-3 py-2 text-sm">
                     <input type="number" id="prodPrice" required placeholder="الثمن بالدرهم" class="w-full border rounded-lg px-3 py-2 text-sm">
-                    <input type="url" id="prodImg1" placeholder="رابط الصورة الرئيسية 1 (اختياري)" class="w-full border rounded-lg px-3 py-2 text-sm" dir="ltr">
-                    <input type="url" id="prodImg2" placeholder="رابط صورة إضافية 2 (اختياري)" class="w-full border rounded-lg px-3 py-2 text-sm" dir="ltr">
-                    <input type="url" id="prodImg3" placeholder="رابط صورة إضافية 3 (اختياري)" class="w-full border rounded-lg px-3 py-2 text-sm" dir="ltr">
+                   <div class="border-2 border-dashed border-gray-300 rounded-lg p-3 text-center bg-gray-50">
+                        <label class="block text-xs font-bold text-gray-700 mb-1">📸 اختر صور المنتج من هاتفك أو حاسوبك (حتى 3 صور):</label>
+                        <input type="file" id="prodFiles" accept="image/*" multiple class="w-full text-xs text-gray-600">
+                    </div>
                     <input type="text" id="merchantPhone" required placeholder="واتساب التاجر (2126XXXXXXXX)" class="w-full border rounded-lg px-3 py-2 text-sm" dir="ltr">
                     <button type="submit" class="w-full bg-rose-600 text-white font-bold py-2.5 rounded-lg text-sm">نشر المنتج ☁️</button>
                 </form>
@@ -328,23 +329,56 @@
             e.target.reset();
         };
 
+       function compressImage(file) {
+            return new Promise((resolve) => {
+                const reader = new FileReader();
+                reader.onload = (ev) => {
+                    const img = new Image();
+                    img.onload = () => {
+                        const canvas = document.createElement('canvas');
+                        const maxW = 600;
+                        const scale = Math.min(1, maxW / img.width);
+                        canvas.width = img.width * scale;
+                        canvas.height = img.height * scale;
+                        const ctx = canvas.getContext('2d');
+                        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                        resolve(canvas.toDataURL('image/jpeg', 0.7));
+                    };
+                    img.src = ev.target.result;
+                };
+                reader.readAsDataURL(file);
+            });
+        }
+
         window.addProduct = async (e) => {
             e.preventDefault();
-            const imgs = [
-                document.getElementById('prodImg1').value.trim(),
-                document.getElementById('prodImg2').value.trim(),
-                document.getElementById('prodImg3').value.trim()
-            ].filter(Boolean);
-            await push(ref(db, 'stores/' + loggedInMerchant + '/products'), {
-                code: document.getElementById('prodCode').value,
-                name: document.getElementById('prodName').value,
-                price: Number(document.getElementById('prodPrice').value),
-                stock: Number(document.getElementById('prodStock').value) || 10,
-                images: imgs,
-                img: imgs[0] || '',
-                pinned: false,
-                merchantPhone: document.getElementById('merchantPhone').value
-            });
+            const btn = e.target.querySelector('button[type="submit"]');
+            btn.disabled = true;
+            btn.innerText = 'جاري رفع الصور... ⏳';
+            try {
+                const files = Array.from(document.getElementById('prodFiles').files).slice(0, 3);
+                const imgs = [];
+                for (const f of files) {
+                    imgs.push(await compressImage(f));
+                }
+                await push(ref(db, 'stores/' + loggedInMerchant + '/products'), {
+                    code: document.getElementById('prodCode').value,
+                    name: document.getElementById('prodName').value,
+                    price: Number(document.getElementById('prodPrice').value),
+                    stock: Number(document.getElementById('prodStock').value) || 10,
+                    images: imgs,
+                    img: imgs[0] || '',
+                    pinned: false,
+                    merchantPhone: document.getElementById('merchantPhone').value
+                });
+                e.target.reset();
+                alert('تم نشر المنتج وصوره في متجرك الخاص! ✅');
+            } catch (err) {
+                alert('حدث خطأ أثناء رفع الصور، حاول مرة أخرى.');
+            }
+            btn.disabled = false;
+            btn.innerText = 'نشر المنتج ☁️';
+        };
             e.target.reset();
             alert('تم نشر المنتج في متجرك الخاص!');
         };
