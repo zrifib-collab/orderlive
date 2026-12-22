@@ -377,11 +377,7 @@
                 alert('حدث خطأ أثناء رفع الصور، حاول مرة أخرى.');
             }
             btn.disabled = false;
-            btn.innerText = 'نشر المنتج ☁️';
-        };
-            e.target.reset();
-            alert('تم نشر المنتج في متجرك الخاص!');
-        };
+         };
 
         window.exportToCSV = () => {
             let csv = '\uFEFFNom,Tel,Ville,Produit,Prix\n' + orders.map(o => '"' + o.name + '","' + o.phone + '","' + o.city + '","' + o.product + '","' + o.price + '"').join('\n');
