@@ -74,10 +74,15 @@
             <div class="bg-white p-5 rounded-2xl shadow-sm border">
                 <h2 class="text-lg font-extrabold mb-4 border-b pb-2">إضافة منتج جديد ➕</h2>
                 <form onsubmit="window.addProduct(event)" class="space-y-3">
-                    <input type="text" id="prodCode" required placeholder="رقم البياسة (مثال: #1)" class="w-full border rounded-lg px-3 py-2 text-sm">
+                    <div class="grid grid-cols-2 gap-2">
+                        <input type="text" id="prodCode" required placeholder="رقم البياسة (#1)" class="w-full border rounded-lg px-3 py-2 text-sm">
+                        <input type="number" id="prodStock" required min="1" value="10" placeholder="الكمية (Stock)" class="w-full border rounded-lg px-3 py-2 text-sm">
+                    </div>
                     <input type="text" id="prodName" required placeholder="اسم المنتج" class="w-full border rounded-lg px-3 py-2 text-sm">
                     <input type="number" id="prodPrice" required placeholder="الثمن بالدرهم" class="w-full border rounded-lg px-3 py-2 text-sm">
-                    <input type="url" id="prodImg" placeholder="رابط الصورة (اختياري)" class="w-full border rounded-lg px-3 py-2 text-sm">
+                    <input type="url" id="prodImg1" placeholder="رابط الصورة الرئيسية 1 (اختياري)" class="w-full border rounded-lg px-3 py-2 text-sm" dir="ltr">
+                    <input type="url" id="prodImg2" placeholder="رابط صورة إضافية 2 (اختياري)" class="w-full border rounded-lg px-3 py-2 text-sm" dir="ltr">
+                    <input type="url" id="prodImg3" placeholder="رابط صورة إضافية 3 (اختياري)" class="w-full border rounded-lg px-3 py-2 text-sm" dir="ltr">
                     <input type="text" id="merchantPhone" required placeholder="واتساب التاجر (2126XXXXXXXX)" class="w-full border rounded-lg px-3 py-2 text-sm" dir="ltr">
                     <button type="submit" class="w-full bg-rose-600 text-white font-bold py-2.5 rounded-lg text-sm">نشر المنتج ☁️</button>
                 </form>
@@ -124,7 +129,7 @@
 
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
-        import { getDatabase, ref, push, onValue, get, set, remove } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-database.js";
+        import { getDatabase, ref, push, onValue, get, set, remove, update } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-database.js";
 
         const firebaseConfig = {
             apiKey: "AIzaSyDEsWfGkcibFl4kRoJh7unknPjkJV8xLak",
@@ -145,8 +150,22 @@
         let currentLang = 'ar', selectedProduct = null, products = [], orders = [];
 
         if (urlParams.get('store')) {
-      document.getElementById('navMerchantBtn').classList.add('hidden');
+            document.getElementById('navMerchantBtn').classList.add('hidden');
         }
+
+        window.switchImg = (pid, imgUrl) => {
+            const el = document.getElementById('mainImg_' + pid);
+            if (el) el.src = imgUrl;
+        };
+
+        window.togglePinProduct = async (pid, currentPin) => {
+            for (const p of products) {
+                if (p.pinned) await update(ref(db, 'stores/' + loggedInMerchant + '/products/' + p.id), { pinned: false });
+            }
+            if (!currentPin) {
+                await update(ref(db, 'stores/' + loggedInMerchant + '/products/' + pid), { pinned: true });
+            }
+        };
 
         function loadStoreData(storeId) {
             get(ref(db, 'stores/' + storeId + '/info')).then((snap) => {
@@ -157,22 +176,49 @@
 
             onValue(ref(db, 'stores/' + storeId + '/products'), (s) => {
                 const d = s.val();
-                products = d ? Object.keys(d).map(k => ({ id: k, ...d[k] })).reverse() : [];
+                let list = d ? Object.keys(d).map(k => ({ id: k, ...d[k] })).reverse() : [];
+                list.sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0));
+                products = list;
+
                 const grid = document.getElementById('productsGrid');
                 if (!products.length) {
                     grid.innerHTML = '<p class="col-span-full text-center py-8 text-gray-500">لا توجد منتجات معروضة حالياً في هذا المتجر.</p>';
                     return;
                 }
+
                 grid.innerHTML = products.map(p => {
-                    const imgUrl = p.img || 'https://unsplash.com';
-                    const delBtn = (loggedInMerchant === storeId && !urlParams.get('store')) ? '<button onclick="window.deleteProduct(\'' + p.id + '\')" class="text-xs text-red-600 font-bold">حذف 🗑️</button>' : '';
-                    return '<div class="bg-white rounded-2xl shadow-sm border overflow-hidden flex flex-col">' +
-                        '<img src="' + imgUrl + '" class="w-full h-48 object-cover">' +
+                    const imgs = (p.images && p.images.length) ? p.images : [p.img || 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=500'];
+                    const stock = (p.stock !== undefined) ? Number(p.stock) : 10;
+                    const isOut = stock <= 0;
+                    const isOwner = (loggedInMerchant === storeId && !urlParams.get('store'));
+
+                    const thumbs = imgs.length > 1 ? '<div class="flex gap-1.5 px-4 pt-2">' + imgs.map((u) =>
+                        '<img src="' + u + '" onclick="window.switchImg(\'' + p.id + '\', \'' + u + '\')" class="w-10 h-10 object-cover rounded border cursor-pointer hover:border-rose-600">'
+                    ).join('') + '</div>' : '';
+
+                    const ownerBar = isOwner ? '<div class="flex justify-between items-center mt-2 pt-2 border-t">' +
+                        '<button onclick="window.togglePinProduct(\'' + p.id + '\', ' + (p.pinned ? 'true' : 'false') + ')" class="text-xs font-bold ' + (p.pinned ? 'text-amber-600' : 'text-gray-600') + '">' + (p.pinned ? 'إلغاء التثبيت 📌' : 'تثبيت في اللايف 🔴') + '</button>' +
+                        '<button onclick="window.deleteProduct(\'' + p.id + '\')" class="text-xs text-red-600 font-bold">حذف 🗑️</button>' +
+                        '</div>' : '';
+
+                    const pinBadge = p.pinned ? '<div class="bg-rose-600 text-white text-xs font-extrabold text-center py-1">🔴 معروض الآن في البث المباشر</div>' : '';
+                    const stockBadge = isOut
+                        ? '<span class="text-xs font-bold bg-gray-200 text-gray-600 px-2 py-0.5 rounded">نفدت الكمية ❌</span>'
+                        : '<span class="text-xs font-bold bg-amber-100 text-amber-800 px-2 py-0.5 rounded">باقي ' + stock + ' قطع 🔥</span>';
+
+                    const orderBtn = isOut
+                        ? '<button disabled class="mt-3 w-full bg-gray-300 text-gray-500 font-bold py-2 rounded-xl cursor-not-allowed">نفدت الكمية</button>'
+                        : '<button onclick="window.openOrderModal(\'' + p.id + '\')" class="mt-3 w-full bg-rose-600 text-white font-bold py-2 rounded-xl">اطلب الآن ⚡</button>';
+
+                    return '<div class="bg-white rounded-2xl shadow-sm border ' + (p.pinned ? 'border-rose-500 ring-2 ring-rose-200' : '') + ' overflow-hidden flex flex-col">' +
+                        pinBadge +
+                        '<img id="mainImg_' + p.id + '" src="' + imgs[0] + '" class="w-full h-48 object-cover">' +
+                        thumbs +
                         '<div class="p-4 flex-1 flex flex-col justify-between"><div>' +
-                        '<div class="flex justify-between items-center"><span class="text-xs font-bold bg-gray-900 text-white px-2 py-0.5 rounded">' + p.code + '</span>' + delBtn + '</div>' +
+                        '<div class="flex justify-between items-center"><span class="text-xs font-bold bg-gray-900 text-white px-2 py-0.5 rounded">' + p.code + '</span>' + stockBadge + '</div>' +
                         '<h3 class="font-bold mt-1">' + p.name + '</h3>' +
                         '<p class="text-rose-600 font-extrabold text-lg">' + p.price + ' DH</p></div>' +
-                        '<button onclick="window.openOrderModal(\'' + p.id + '\')" class="mt-3 w-full bg-rose-600 text-white font-bold py-2 rounded-xl">اطلب الآن ⚡</button>' +
+                        orderBtn + ownerBar +
                         '</div></div>';
                 }).join('');
             });
@@ -272,19 +318,31 @@
                 note: document.getElementById('custNote').value || '-'
             };
             await push(ref(db, 'stores/' + activeStoreId + '/orders'), o);
+            const currentStock = (selectedProduct.stock !== undefined) ? Number(selectedProduct.stock) : 10;
+            if (currentStock > 0) {
+                await update(ref(db, 'stores/' + activeStoreId + '/products/' + selectedProduct.id), { stock: currentStock - 1 });
+            }
             window.closeModal();
             const msg = encodeURIComponent('طلب جديد:\n' + o.product + '\nالاسم: ' + o.name + '\nالهاتف: ' + o.phone + '\nالمدينة: ' + o.city);
-            window.open('https://wa.me' + selectedProduct.merchantPhone + '?text=' + msg, '_blank');
+            window.open('https://wa.me/' + selectedProduct.merchantPhone + '?text=' + msg, '_blank');
             e.target.reset();
         };
 
         window.addProduct = async (e) => {
             e.preventDefault();
+            const imgs = [
+                document.getElementById('prodImg1').value.trim(),
+                document.getElementById('prodImg2').value.trim(),
+                document.getElementById('prodImg3').value.trim()
+            ].filter(Boolean);
             await push(ref(db, 'stores/' + loggedInMerchant + '/products'), {
                 code: document.getElementById('prodCode').value,
                 name: document.getElementById('prodName').value,
                 price: Number(document.getElementById('prodPrice').value),
-                img: document.getElementById('prodImg').value,
+                stock: Number(document.getElementById('prodStock').value) || 10,
+                images: imgs,
+                img: imgs[0] || '',
+                pinned: false,
                 merchantPhone: document.getElementById('merchantPhone').value
             });
             e.target.reset();
